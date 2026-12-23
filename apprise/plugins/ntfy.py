@@ -168,8 +168,10 @@ class NotifyNtfy(NotifyBase):
     # Maximum title length
     title_maxlen = 200
 
-    # Maximum body length
-    body_maxlen = 7800
+    # Maximum body length (ntfy.sh rejects messages larger than 4096 bytes;
+    # keeping this in sync lets the overflow options (split/truncate) work
+    # instead of handing an oversized payload to the server)
+    body_maxlen = 4096
 
     # Message size calculates title and body together
     overflow_amalgamate_title = True

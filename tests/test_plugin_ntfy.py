@@ -1340,3 +1340,55 @@ def test_plugin_ntfy_login_destination(mocker, url, hostname, auth, bearer):
     assert obj.notify(body="test") is True
     assert urlparse(mock_post.call_args.args[0]).hostname == hostname
     assert mock_post.call_args.kwargs["auth"] == auth
+
+
+@mock.patch("requests.post")
+def test_plugin_ntfy_overflow_split_uses_server_limit(mock_post):
+    """Regression: ntfy messages are split at the server's 4096 byte limit.
+
+    body_maxlen used to be 7800, so overflow=split handed a single oversized
+    message to the server (ntfy.sh answers error=50001 for anything above
+    4096 bytes) instead of splitting it.
+    """
+
+    response = mock.Mock()
+    response.content = GOOD_RESPONSE_TEXT
+    response.status_code = requests.codes.ok
+    mock_post.return_value = response
+
+    # A body just above the documented ntfy.sh limit
+    body = "b" * 5000
+
+    obj = Apprise.instantiate("ntfy://localhost:8080/topic?overflow=split")
+    assert isinstance(obj, NotifyNtfy)
+    assert obj.notify(title="My Title", body=body) is True
+
+    # The oversized body is now split into two messages instead of one
+    assert mock_post.call_count == 2
+
+    messages = []
+    for call in mock_post.call_args_list:
+        data = call[1]["data"]
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
+        payload = json.loads(data)
+        assert len(payload["message"]) <= 4096
+        messages.append(payload["message"])
+
+    # Nothing was lost while splitting
+    assert "".join(messages) == body
+
+    # overflow=truncate keeps a single message that still fits the limit
+    mock_post.reset_mock()
+    obj = Apprise.instantiate("ntfy://localhost:8080/topic?overflow=truncate")
+    assert isinstance(obj, NotifyNtfy)
+    assert obj.notify(title="My Title", body=body) is True
+
+    assert mock_post.call_count == 1
+    data = mock_post.call_args_list[0][1]["data"]
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    payload = json.loads(data)
+    assert len(payload["message"]) <= 4096
+    assert payload["message"] != body
+    assert body.startswith(payload["message"])
